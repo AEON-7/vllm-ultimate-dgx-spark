@@ -49,6 +49,8 @@ A `--parallel 32` cap on one Spark only fits after dropping context to 32K, `--k
 
 Use the `ngram-disk` tag. Mount a host directory at `/ple` for the NVMe n-gram table (created on first boot, reused later). Do not bind-mount Python patch files.
 
+Weights for every vLLM recipe below come from the `vllm` branch of the model repo, the vLLM build flat at its root (108 GB): `hf download AEON-7/Aeon3.8-Flash-Next-ULTIMATE-UNCENSORED-NVFP4-XS --revision vllm --local-dir /models/aeon-xs/vllm`.
+
 ```sh
 IMG=ghcr.io/aeon-7/aeon-vllm-ultimate:2026-11-25-v0.33.0-omni-dflash2-ngram-disk
 MODEL=/models/aeon-xs/vllm
