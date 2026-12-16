@@ -6,33 +6,11 @@
 
 [![Buy me a coffee on LotusMake](https://lotusmake.com/badges/coffee-light.v2.svg)](https://lotusmake.com/support) [![Subscribe on lotusmake.com](https://lotusmake.com/badges/subscribe-light.v2.svg)](https://lotusmake.com/support?mode=tiers)
 
-**One container, the whole fleet.** A single image — `ghcr.io/aeon-7/aeon-vllm-ultimate:latest` — serves every AEON model on **NVIDIA DGX Spark (GB10, sm_121a)** and other consumer-Blackwell GPUs (RTX 50 series): **Gemma-4-26B-A4B**, **Qwen3.6-27B**, and **Qwen3.6-35B-A3B** all run on the same build, with DFlash speculative decoding, NVFP4 weights, NVFP4/FP8 KV cache, and the OpenAI-compatible gateway intact.
+**Current image (checked 2026-12-16):** `:latest` is `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8`, digest `sha256:b6fefb133ea668ced7fdd276c5950cb0da07722870d95e53a2941d1540a9b95e`. It is built on **vLLM 0.35.0** with the AEON fixes, for NVIDIA DGX Spark (GB10, SM121), arm64 only.
 
-Built on **vLLM v0.29.0 compiled from source for sm_121a (see 0.29-omni release note)**, merged with the AEON speculative-decoding stack: **DSpark Markov-head speculation (quantized heads)** + Triton software **NVFP4 KV cache** (PR #44389, NHD-safe rewrite) + **DFlash** (SWA drafters native on Model-Runner-V2) + the **AEON DGX Spark runtime patches** + **TurboQuant**.
+It adds **DFlash2 speculative decoding**, **n-gram** support, **upstream disk offload**, **Qwen4 support**, and **FP8 per-row lm heads**.
 
-> **2026-11-23 - DFlash2 for Qwen3.8-Flash-Next (`:2026-11-23-v0.33.0-omni-dflash2`).** vLLM **0.33.0-omni** for sm_121a, plus a hidden-state hook in the `qwen4_exp` model, so the [incoai/Qwen3.8-Flash-Next-DFlash2](https://huggingface.co/incoai/Qwen3.8-Flash-Next-DFlash2) drafter runs through plain `--speculative-config '{"method":"dflash",...,"num_speculative_tokens":3}'`. On 2 x DGX Spark (TP=2) with the AEON Flash-Next NVFP4-XS checkpoint it measured **65.1 tok/s single-user** (12-category mean, vs 34.3 with no drafter and 58.2 with MTP), **358 tok/s at 16 streams**, and **748 tok/s** from two replicas on four Sparks. Use 3 speculative tokens on Flash-Next (11 starts and is slower; 7 and 8 fail at startup; draft count + 5 must divide the 1,664-token attention block). Digest `sha256:71c2b82b3b0c97ddca9ef35b279fb745ee0abe29b762a24c8c0771cf930f11ab`. Diff: [patches/aeon-dflash2-qwen4exp.patch](patches/aeon-dflash2-qwen4exp.patch). Full notes and recipe: [docs/RELEASE-0.33.0-omni-dflash2.md](docs/RELEASE-0.33.0-omni-dflash2.md). `:latest` is unchanged for now.
-
-> **2026-11-25 - 1-Spark n-gram disk offload (`:2026-11-25-v0.33.0-omni-dflash2-ngram-disk`).** Same 0.33.0-omni-dflash2 engine, with the file-backed n-gram/PLE offload baked in. This is the image for **one DGX Spark**. Mount a host NVMe directory at `/ple`. Digest `sha256:4749bd067524ce41a4a6d59625f6b6c8531d08a14739bd0d416e935b9fc3a1ad`. Do not use the 2026-11-23 tag for a 1-Spark serve; that image keeps the 28.8 GB table in pinned host RAM and will not fit. Multi-Spark recipes stay on `:2026-11-23-v0.33.0-omni-dflash2`. Use 3 draft tokens on Flash-Next (11 starts and is slower; 7 and 8 fail at startup). `:latest` is unchanged (still `2026-09-18-v0.29.0-omni`). Full notes: [docs/RELEASE-0.33.0-omni-dflash2.md](docs/RELEASE-0.33.0-omni-dflash2.md).
-
-> 🆕 **2026-09-11 — vLLM 0.29.0-omni (`:2026-09-11-v0.29.0-omni`).** The Spark engine moves from **0.27.1** to **upstream v0.29.0**, still compiled for **sm_121a**, still carrying the AEON stack that makes GB10 behave: DFlash/DFlash2, NVFP4 paths, reasoning-EOS force-end, and the cross-node CUDA-graph carry. The headline for operators: **dual-Spark TP=2 stops salad-ing** when you turn **FlashInfer all-reduce off**, disable **fuse_allreduce_rms**, keep **`--disable-custom-all-reduce`**, and use a single-`=` `NCCL_IB_HCA=…:1` — 0.29 enables FlashInfer AR by default, and that default is wrong for RoCE Sparks until you prove otherwise. Single-Spark TP=1 A/B vs `2026-09-07-reasoning-eos` held quality and was slightly faster. **Pin the dated tag** (digest `sha256:2421bb1228a85370c1c50adb31f605c4361acf4d48d65282fcb919e74f34fae7`); MIXED still needs the ModelOpt `#54367`-style bind on both ranks; Omni may log a missing `aenum` until the next fold. Full notes: [docs/RELEASE-0.29.0-omni.md](docs/RELEASE-0.29.0-omni.md). Rollback: `:2026-09-07-reasoning-eos`.
-
-> 🔊 **2026-08-24 — `:latest` is now the OMNI image (`:2026-08-24-v0.27.1-omni`).** One container that hears **and speaks**: `vllm-omni 0.27.0rc1` is layered on, so the Thinker→Talker→Code2Wav speech stages work. Stock vLLM cannot do this at all — its loaders strip the voice half (`skip_prefixes=["talker.", "code2wav."]`). This is also the **first image anywhere to ship DFlash 2** — upstream [#52816](https://github.com/vllm-project/vllm/pull/52816) merged *one day* after 0.27.1, cherry-picked here as a pure-Python layer: measured **3.39× single-stream** and **1.41× at 64 concurrent** on Qwen3.8-27B, beating MTP and DSpark at every concurrency level. Plus audio-in (PyAV/soundfile/librosa/soxr), the `mistral_common` fix, and **1M context** via official YaRN — needle-verified **3/3 at 543,761 tokens**. Full notes: [docs/RELEASE-0.27.1-omni.md](docs/RELEASE-0.27.1-omni.md).
-
-> ✅ **Correction (2026-08-24) — the NCCL 2.30.7 credit was wrong.** Cross-node CUDA graph stability was previously attributed to NCCL 2.30.7, with a stated floor of 2.30.4. Both shipping images run **NCCL 2.29.7** and cross-node capture *and* replay held for 5+ hours. The load-bearing carry is the [#48053](https://github.com/vllm-project/vllm/pull/48053) `thread_local` capture-error-mode — **there is no 2.30.x floor.** TP=2 is also no longer "unvalidated": validated over RoCE v2 with RDMA proven by *counters* rather than inferred from logs — a 400-token generation moved **+3,210 MB** through `port_xmit_data` while netdev `tx_bytes` moved **0 MB**.
-
-> 🆕 **2026-08-17 — `:latest` is now the SLIM image: 18.3 GB instead of 50.6 GB (~8.2 GB to pull, down from 21.4 GB).** Same vLLM 0.27.1 build, same userland, same gate results — just packaged without the dead weight. Two measured sources of fat: the inherited base carried a **vLLM-0.20.1-era stack buried under layer whiteouts** (the old image's *live* filesystem was only ~22 GB of its 50.6 GB), and ~3.8 GB of `/usr/local/cuda` was static archives plus **exact duplicates of the pip `nvidia-*` wheels** that torch never loads (proven via `/proc/self/maps`). Rebased onto `nvidia/cuda:13.0.2-base-ubuntu22.04`, carrying the runtime organs explicitly — `ptxas`/`nvcc`/`nvvm` (no CUDA base image ships them), rdma-core for the TP=2 RoCE path, and the unversioned `gcc`/`cc`/`make` aliases Triton shells out to at runtime. **Validated on GB10 across all four fleet phases** (Gemma DFlash, Qwen3.6 DFlash, DSpark Markov heads, NVFP4-KV) with acceptance lengths matching the fat image, plus a real serve with CUDA-graph capture. Build: [`Dockerfile.slim`](Dockerfile.slim). Rollback: `:2026-08-16-v0.27.1` (the 50.6 GB image, unchanged).
-
-> ⚡ **2026-08-17 — cross-node CUDA graphs work on dual-Spark TP=2.** Upstream [#46253](https://github.com/vllm-project/vllm/issues/46253) says multi-node GB10 must run `--enforce-eager`; this image doesn't need to. Our rebased [#48053](https://github.com/vllm-project/vllm/pull/48053) carry sets `capture_error_mode="thread_local"` at **all 7** capture sites, and with NCCL **2.29.7** + allreduce fusion off + `--disable-custom-all-reduce`, capture *and* replay are stable: 64-request soak, 6-cycle burn-in, **0** NCCL errors. Worth **+26% single-stream** (33.7 vs 26.7 tok/s) and **−23% TPOT**. Recipe in [AGENTS.md](AGENTS.md); findings [reported upstream](https://github.com/vllm-project/vllm/issues/46253#issuecomment-5362138890).
-
-> 🆕 **2026-08-16 — the vLLM 0.27.1 sm_121a build (`:2026-08-16-v0.27.1`) — the DSPARK release.** 3-way merge of upstream **v0.27.1** (`6e448d0ea9`, 577 commits; v0.27.1 = v0.27.0 + #50424) onto the AEON tree — only 7 conflicts — plus **8 post-tag cherry-picks**. **Headline: DSpark Markov-head speculative decoding with QUANTIZED heads** (#50424 + #49969 top-k projection) — pairs with the NVFP4 fleet bodies; drafters on the Hub for Qwen3.6-27B (`satgeze`) and 35B-A3B (`RedHatAI`); Gemma-4-26B stays DFlash until a drafter is trained. **The `VLLM_USE_V2_MODEL_RUNNER=0` pin is GONE**: DSpark is MRv2-only and mixed-SWA DFlash drafters (all z-lab fleet drafters) auto-route to MRv2, where upstream #47914/#48113 run drafter SWA natively — drop the env from launch scripts; re-pin per-service only for `thinking_token_budget`. Cherry-picks: #50276 packed-KV zeroer stride (correctness under our NHD packed NVFP4-KV), #51812 GDN gate/spec-token alignment (Qwen3.6+DFlash), #51843 hybrid-APC fix, DSpark set #51602/#50693/#52288/#50910. Carries re-verified: #44389 NVFP4-KV (NHD-safe slicing; upstream still `as_strided`-unsafe; build-gated), #41703, UMA clamp, V1-scoped cudagraph align; **#48053 thread_local capture extended to all 5 graph sites** (2×-Spark TP=2; and this is exactly what makes **cross-node CUDA graphs work on this image** — see the dual-Spark TP=2 recipe in AGENTS.md (+26% single-stream vs eager; upstream #46253 still says eager-only)). Dropped (now upstream): #43982-port, #50065, #49659. Deps: **torch 2.13.0+cu130 / Triton 3.7.1 / FlashInfer 0.6.16.post3 trio (prebuilt ARM jit-cache) / NCCL 2.29.7 / transformers 5.14.1 / torchcodec 0.16.0 (video decode is BACK)**. Rollback: `:2026-07-27-v0.26.0`.
-
-> **2026-07-27 (historical) — vLLM 0.26.0 sm_121a build (`:2026-07-27-v0.26.0`).** 3-way merge of upstream **v0.26.0** (`568afb3a1`, 429 commits) onto the AEON tree. **Headline:** Gemma-4-26B-A4B hits **1151 tok/s at 128 concurrent** (+46% over the old 32-batch cap) with 0 errors — the old "cap `max-num-seqs` ≤32 with DFlash" guidance is retired. **NVFP4_AWQ checkpoints now load** (Gemma-4-31B-DECKARD: 120/120 `pre_quant_scale` vectors, 33.6 tok/s mean / 45.4 on code, best DFlash acceptance of the fleet at 4.64) — previously impossible on any vLLM. Carries re-verified: #44389 Triton NVFP4-KV (**re-derived** for #44455's 4-D packed layout using NHD-safe slicing — upstream's `as_strided` math silently corrupts KV on GB10), #40898 DFlash SWA on V1 (upstream v0.26.0 now *refuses* our mixed sliding/full drafters on V1), #41703, block-table unpad, cudagraph align, UMA clamp. New: #46253 TP=2 cudagraph fix, #50065 padded-batch draft buffers, #49659 MoE-gated warmup. Dropped (now upstream): our lm_head fix (#47914), #47053/#47356/#45207/#48330. Deps: **FlashInfer 0.6.14**, cutlass-dsl 4.6.0, quack-kernels 0.6.1, apache-tvm-ffi 0.1.10; **torch 2.11.0 unchanged**. ⚠️ **Do NOT set `VLLM_ENABLE_STARTUP_PLAN=1` on GB10** — NVML has no memory support on unified memory; the engine dies at init. `VLLM_USE_V2_MODEL_RUNNER=0` stays baked. TP=2 wired in but **UNTESTED** (no second Spark). Rollback: `:2026-07-16-v0.25.1`.
-
-> ℹ️ **torchcodec is BACK as of 0.27.1** (0.16.0, stable-ABI, torch-2.13-compatible) — video decode works again; the 0.14-vs-torch-2.11 ABI exclusion is history. **NVFP4 backend note:** checkpoints with per-input global scales (e.g. Gemma-4-26B, Qwen3.6-27B) run native **CUTLASS** FP4; the Ornith-35B checkpoint lacks them so it correctly uses **Marlin** — forcing `--linear-backend flashinfer_cutlass` on it crashes (missing `input_global_scale_inv`); re-quantize with CUTLASS-compatible scales to unlock it.
-
-> 🆕 **2026-07-02 — `:latest` is now the v0.24.0 sm_121a build (`:2026-07-01-v0.24.0`).** Rebuilt from source on vLLM v0.24.0 as a 3-way merge that preserves the AEON spec-decode tree. Still carries the three open upstream PRs (#44389 NVFP4-KV, #40898 DFlash SWA, #41703 prefix-cache corruption — all re-verified still unmerged), now **bakes the runtime patches into the source** (DFlash block-table unpad, spec-decode cudagraph alignment / open twin PR #46324), and adds three post-tag fixes: the **UMA negative-cudagraph-estimate clamp** (port of open PR #46932 — negative estimates on unified-memory GPUs silently inflated the KV budget), the **tied-embedding fix for ModelOpt checkpoints** (cherry-pick of merged-post-tag PR #45544 — without it every tied Gemma-4 crashes at load), and a **`use_mm_prefix` signature fix** for the carried NVFP4-KV backend overrides. New in the v0.24.0 base for Spark users: DFlash on the FlashInfer backend (#43081, non-causal prefill), UMA memory-pressure release during weight loading (#45179), `--moe-backend`/`--linear-backend` selection incl. the SM12x `flashinfer_b12x` CuteDSL backends, Dynamic SD per-batch-size draft lengths (#32374), async scheduling default-on, FlashInfer 0.6.12, pinned transformers 5.12.1 (replaces git-HEAD). ⚠️ **Breaking:** v0.24.0 removed `VLLM_NVFP4_GEMM_BACKEND` and the `VLLM_USE_FLASHINFER_MOE_*` env vars — use `--linear-backend flashinfer_cutlass` / `--moe-backend cutlass` instead (recipes below updated). Validated on the full fleet before push: 35B A/B at throughput parity with v0.23.0, DFlash concurrency clean through c=64, Triton NVFP4-KV boot + generation, 26B voice stack healthy (DFlash pos0 acceptance 60–86%). Rollback tag: `:2026-06-18-v0.23.0-dflashfix`.
-
-> 🆕 **2026-06-18 — `:latest` is now the v0.23.0 sm_121a build (`:2026-06-18-v0.23.0-dflashfix`).** Rebuilt from source on vLLM v0.23.0 as a 3-way merge that preserves the AEON spec-decode tree, and adds the **DFlash high-concurrency fix** (port of upstream PR #43982): the drafter previously **crashed at ≥32 concurrent requests** under speculative decoding (padded-vs-unpadded KV block-table shape mismatch) and now scales cleanly to **c=64**. Carries the still-open PR #44389 (NVFP4-KV), #40898 (DFlash SWA), #41703 (prefix-cache corruption). See [What we fixed for the DGX Spark](#what-we-fixed-for-the-dgx-spark) and the [v0.23.0 fleet benchmarks](#v0230-fleet-benchmarks--one-image-three-models). Rollback tag: `:2026-06-11-pr41703`.
+The flagship model is [AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4), served with the DFlash2 drafter [incoai/Qwen4-35B-A3B-DFlash2](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2). The current single-Spark setup is in [Qwen4 on DGX Spark (vLLM 0.35.0 image)](#qwen4-on-dgx-spark-vllm-0350-image) below.
 
 ## Qwen4 on DGX Spark (vLLM 0.35.0 image)
 
@@ -181,68 +159,44 @@ Credit: AEON-7
 
 ## Quickstart (DGX Spark, copy-paste)
 
-The canonical Spark recipe: **Qwen3.6-27B Multimodal-NVFP4-MTP body + z-lab DFlash drafter + FP8 KV** — the measured-best daily-driver config (parity speed with the smaller XS body, higher quality-eval scores). One block pulls the container, the model, and the drafter, then serves on `:8000`. (Full deployment matrix — MTP/NVFP4-KV, TurboQuant, Gemma-4-26B, dedicated-VRAM Blackwell — is in [Deployment recipes](#deployment-recipes) further down.)
+The current copy-paste setup for one DGX Spark is [QuickStart: Qwen4 models on one DGX Spark](#quickstart-qwen4-models-on-one-dgx-spark) above.
 
-```bash
-# 1) Pull the unified container (vLLM 0.27.1 + sm_121a + DFlash/DSpark on MRv2 auto-routing)
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:latest   # slim, ~8.2 GB pull
+### Earlier results (superseded)
 
-# 2) Pull the recommended body — Multimodal-NVFP4-MTP (modelopt NVFP4, image+video capable;
-#    parity speed with the XS variant + higher quality-eval scores) — fresh clone
-GIT_LFS_SKIP_SMUDGE=1 git clone \
-  https://huggingface.co/AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-Multimodal-NVFP4-MTP \
-  /models/Qwen3.6-27B-AEON-MM-MTP
-( cd /models/Qwen3.6-27B-AEON-MM-MTP && git lfs pull )
+This section used to hold the copy-paste quickstart for the Qwen3.6-27B Multimodal-NVFP4-MTP body with the z-lab DFlash drafter (n=12) and FP8 KV, written for the vLLM 0.27.1 era image. Its commands are removed because `:latest` is now the 2026-12-15 vLLM 0.35.0 image, and that setup has not been measured on it.
 
-# 3) Pull the DFlash drafter (z-lab 5-layer, ~3.3 GB) — fresh clone (DFlash only)
-GIT_LFS_SKIP_SMUDGE=1 git clone \
-  https://huggingface.co/z-lab/Qwen3.6-27B-DFlash \
-  /models/Qwen3.6-27B-DFlash-drafter
-( cd /models/Qwen3.6-27B-DFlash-drafter && git lfs pull )
+One earlier measurement from that section, on Qwen3.8-27B at 16K context with FP8 KV: DFlash n=12 fell to 0.53x the no-drafter baseline at 64 concurrent requests, with a 22.6 s TTFT, because the drafter KV pool fell to 328,590 tokens versus 1,521,371 with no drafter. Details: [docs/RELEASE-0.27.1-omni.md](docs/RELEASE-0.27.1-omni.md) (earlier build).
 
-# 4) Serve — DFlash drafter + FP8 KV (mounts body at /model, drafter at /drafter)
-docker run -d --name aeon-vllm \
-    --restart unless-stopped \
-    --gpus all --ipc=host --shm-size=16g \
-    --net=host \
-    -e VLLM_USE_FLASHINFER_SAMPLER=1 \
-    -v /models/Qwen3.6-27B-AEON-MM-MTP:/model:ro \
-    -v /models/Qwen3.6-27B-DFlash-drafter:/drafter:ro \
-    --entrypoint vllm \
-    ghcr.io/aeon-7/aeon-vllm-ultimate:latest \
-    serve /model \
-        --served-model-name aeon aeon-fast aeon-deep aeon-ultimate qwen36-ultimate aeon-ultimate-xs \
-        --dtype auto \
-        --quantization modelopt \
-        --kv-cache-dtype fp8_e4m3 \
-        --attention-backend TRITON_ATTN \
-        --max-model-len 229376 \
-        --max-num-seqs 16 \
-        --max-num-batched-tokens 32768 \
-        --gpu-memory-utilization 0.60 \
-        --enable-chunked-prefill \
-        --enable-prefix-caching \
-        --generation-config vllm \
-        --reasoning-parser qwen3 \
-        --tool-call-parser qwen3_coder \
-        --enable-auto-tool-choice \
-        --mm-encoder-tp-mode data \
-        --speculative-config '{"method":"dflash","model":"/drafter","num_speculative_tokens":12,"attention_backend":"TRITON_ATTN"}' \
-        --trust-remote-code
+## History: earlier builds (changelog)
 
-# 5) Smoke test
-curl -s http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{"model":"aeon","messages":[{"role":"user","content":"Hello!"}],"max_tokens":64,"temperature":0.0}' \
-  | jq .choices[0].message.content
-```
+Release notes for earlier builds (vLLM 0.23.0 to 0.33.0), kept as history. Where a note says `:latest`, that was the tag on the date of the note. The current image is the 2026-12-15 vLLM 0.35.0 image named at the top of this page.
 
-> ⚠️ **Pick `num_speculative_tokens` against your concurrency target.** The drafter's KV footprint is what caps real concurrency, so a high `n` that wins single-stream can *lose* under load. Measured on Qwen3.8-27B at 16K/fp8-KV: DFlash **n=12 drops to 0.53× baseline at 64 concurrent** with a 22.6 s TTFT, because its KV pool falls to 328,590 tokens (engine max concurrency 20.1×) versus 1,521,371 (92.9×) with no drafter. Use high `n` for interactive single-stream, low `n` for batch. Full table in [docs/RELEASE-0.27.1-omni.md](docs/RELEASE-0.27.1-omni.md).
+> **2026-11-23 - DFlash2 for Qwen3.8-Flash-Next (`:2026-11-23-v0.33.0-omni-dflash2`).** vLLM **0.33.0-omni** for sm_121a, plus a hidden-state hook in the `qwen4_exp` model, so the [incoai/Qwen3.8-Flash-Next-DFlash2](https://huggingface.co/incoai/Qwen3.8-Flash-Next-DFlash2) drafter runs through plain `--speculative-config '{"method":"dflash",...,"num_speculative_tokens":3}'`. On 2 x DGX Spark (TP=2) with the AEON Flash-Next NVFP4-XS checkpoint it measured **65.1 tok/s single-user** (12-category mean, vs 34.3 with no drafter and 58.2 with MTP), **358 tok/s at 16 streams**, and **748 tok/s** from two replicas on four Sparks. Use 3 speculative tokens on Flash-Next (11 starts and is slower; 7 and 8 fail at startup; draft count + 5 must divide the 1,664-token attention block). Digest `sha256:71c2b82b3b0c97ddca9ef35b279fb745ee0abe29b762a24c8c0771cf930f11ab`. Diff: [patches/aeon-dflash2-qwen4exp.patch](patches/aeon-dflash2-qwen4exp.patch). Full notes and recipe: [docs/RELEASE-0.33.0-omni-dflash2.md](docs/RELEASE-0.33.0-omni-dflash2.md). `:latest` is unchanged for now.
+
+> **2026-11-25 - 1-Spark n-gram disk offload (`:2026-11-25-v0.33.0-omni-dflash2-ngram-disk`).** Same 0.33.0-omni-dflash2 engine, with the file-backed n-gram/PLE offload baked in. This is the image for **one DGX Spark**. Mount a host NVMe directory at `/ple`. Digest `sha256:4749bd067524ce41a4a6d59625f6b6c8531d08a14739bd0d416e935b9fc3a1ad`. Do not use the 2026-11-23 tag for a 1-Spark serve; that image keeps the 28.8 GB table in pinned host RAM and will not fit. Multi-Spark recipes stay on `:2026-11-23-v0.33.0-omni-dflash2`. Use 3 draft tokens on Flash-Next (11 starts and is slower; 7 and 8 fail at startup). `:latest` is unchanged (still `2026-09-18-v0.29.0-omni`). Full notes: [docs/RELEASE-0.33.0-omni-dflash2.md](docs/RELEASE-0.33.0-omni-dflash2.md).
+
+> 🆕 **2026-09-11 — vLLM 0.29.0-omni (`:2026-09-11-v0.29.0-omni`).** The Spark engine moves from **0.27.1** to **upstream v0.29.0**, still compiled for **sm_121a**, still carrying the AEON stack that makes GB10 behave: DFlash/DFlash2, NVFP4 paths, reasoning-EOS force-end, and the cross-node CUDA-graph carry. The headline for operators: **dual-Spark TP=2 stops salad-ing** when you turn **FlashInfer all-reduce off**, disable **fuse_allreduce_rms**, keep **`--disable-custom-all-reduce`**, and use a single-`=` `NCCL_IB_HCA=…:1` — 0.29 enables FlashInfer AR by default, and that default is wrong for RoCE Sparks until you prove otherwise. Single-Spark TP=1 A/B vs `2026-09-07-reasoning-eos` held quality and was slightly faster. **Pin the dated tag** (digest `sha256:2421bb1228a85370c1c50adb31f605c4361acf4d48d65282fcb919e74f34fae7`); MIXED still needs the ModelOpt `#54367`-style bind on both ranks; Omni may log a missing `aenum` until the next fold. Full notes: [docs/RELEASE-0.29.0-omni.md](docs/RELEASE-0.29.0-omni.md). Rollback: `:2026-09-07-reasoning-eos`.
+
+> 🔊 **2026-08-24 — `:latest` is now the OMNI image (`:2026-08-24-v0.27.1-omni`).** One container that hears **and speaks**: `vllm-omni 0.27.0rc1` is layered on, so the Thinker→Talker→Code2Wav speech stages work. Stock vLLM cannot do this at all — its loaders strip the voice half (`skip_prefixes=["talker.", "code2wav."]`). This is also the **first image anywhere to ship DFlash 2** — upstream [#52816](https://github.com/vllm-project/vllm/pull/52816) merged *one day* after 0.27.1, cherry-picked here as a pure-Python layer: measured **3.39× single-stream** and **1.41× at 64 concurrent** on Qwen3.8-27B, beating MTP and DSpark at every concurrency level. Plus audio-in (PyAV/soundfile/librosa/soxr), the `mistral_common` fix, and **1M context** via official YaRN — needle-verified **3/3 at 543,761 tokens**. Full notes: [docs/RELEASE-0.27.1-omni.md](docs/RELEASE-0.27.1-omni.md).
+
+> ✅ **Correction (2026-08-24) — the NCCL 2.30.7 credit was wrong.** Cross-node CUDA graph stability was previously attributed to NCCL 2.30.7, with a stated floor of 2.30.4. Both shipping images run **NCCL 2.29.7** and cross-node capture *and* replay held for 5+ hours. The load-bearing carry is the [#48053](https://github.com/vllm-project/vllm/pull/48053) `thread_local` capture-error-mode — **there is no 2.30.x floor.** TP=2 is also no longer "unvalidated": validated over RoCE v2 with RDMA proven by *counters* rather than inferred from logs — a 400-token generation moved **+3,210 MB** through `port_xmit_data` while netdev `tx_bytes` moved **0 MB**.
+
+> 🆕 **2026-08-17 — `:latest` is now the SLIM image: 18.3 GB instead of 50.6 GB (~8.2 GB to pull, down from 21.4 GB).** Same vLLM 0.27.1 build, same userland, same gate results — just packaged without the dead weight. Two measured sources of fat: the inherited base carried a **vLLM-0.20.1-era stack buried under layer whiteouts** (the old image's *live* filesystem was only ~22 GB of its 50.6 GB), and ~3.8 GB of `/usr/local/cuda` was static archives plus **exact duplicates of the pip `nvidia-*` wheels** that torch never loads (proven via `/proc/self/maps`). Rebased onto `nvidia/cuda:13.0.2-base-ubuntu22.04`, carrying the runtime organs explicitly — `ptxas`/`nvcc`/`nvvm` (no CUDA base image ships them), rdma-core for the TP=2 RoCE path, and the unversioned `gcc`/`cc`/`make` aliases Triton shells out to at runtime. **Validated on GB10 across all four fleet phases** (Gemma DFlash, Qwen3.6 DFlash, DSpark Markov heads, NVFP4-KV) with acceptance lengths matching the fat image, plus a real serve with CUDA-graph capture. Build: [`Dockerfile.slim`](Dockerfile.slim). Rollback: `:2026-08-16-v0.27.1` (the 50.6 GB image, unchanged).
+
+> ⚡ **2026-08-17 — cross-node CUDA graphs work on dual-Spark TP=2.** Upstream [#46253](https://github.com/vllm-project/vllm/issues/46253) says multi-node GB10 must run `--enforce-eager`; this image doesn't need to. Our rebased [#48053](https://github.com/vllm-project/vllm/pull/48053) carry sets `capture_error_mode="thread_local"` at **all 7** capture sites, and with NCCL **2.29.7** + allreduce fusion off + `--disable-custom-all-reduce`, capture *and* replay are stable: 64-request soak, 6-cycle burn-in, **0** NCCL errors. Worth **+26% single-stream** (33.7 vs 26.7 tok/s) and **−23% TPOT**. Recipe was in the earlier AGENTS.md; findings [reported upstream](https://github.com/vllm-project/vllm/issues/46253#issuecomment-5362138890).
+
+> 🆕 **2026-08-16 — the vLLM 0.27.1 sm_121a build (`:2026-08-16-v0.27.1`) — the DSPARK release.** 3-way merge of upstream **v0.27.1** (`6e448d0ea9`, 577 commits; v0.27.1 = v0.27.0 + #50424) onto the AEON tree — only 7 conflicts — plus **8 post-tag cherry-picks**. **Headline: DSpark Markov-head speculative decoding with QUANTIZED heads** (#50424 + #49969 top-k projection) — pairs with the NVFP4 fleet bodies; drafters on the Hub for Qwen3.6-27B (`satgeze`) and 35B-A3B (`RedHatAI`); Gemma-4-26B stays DFlash until a drafter is trained. **The `VLLM_USE_V2_MODEL_RUNNER=0` pin is GONE**: DSpark is MRv2-only and mixed-SWA DFlash drafters (all z-lab fleet drafters) auto-route to MRv2, where upstream #47914/#48113 run drafter SWA natively — drop the env from launch scripts; re-pin per-service only for `thinking_token_budget`. Cherry-picks: #50276 packed-KV zeroer stride (correctness under our NHD packed NVFP4-KV), #51812 GDN gate/spec-token alignment (Qwen3.6+DFlash), #51843 hybrid-APC fix, DSpark set #51602/#50693/#52288/#50910. Carries re-verified: #44389 NVFP4-KV (NHD-safe slicing; upstream still `as_strided`-unsafe; build-gated), #41703, UMA clamp, V1-scoped cudagraph align; **#48053 thread_local capture extended to all 5 graph sites** (2×-Spark TP=2; and this is exactly what makes **cross-node CUDA graphs work on this image** — see the earlier dual-Spark TP=2 recipe in AGENTS.md (+26% single-stream vs eager; upstream #46253 still says eager-only)). Dropped (now upstream): #43982-port, #50065, #49659. Deps: **torch 2.13.0+cu130 / Triton 3.7.1 / FlashInfer 0.6.16.post3 trio (prebuilt ARM jit-cache) / NCCL 2.29.7 / transformers 5.14.1 / torchcodec 0.16.0 (video decode is BACK)**. Rollback: `:2026-07-27-v0.26.0`.
+
+> **2026-07-27 (historical) — vLLM 0.26.0 sm_121a build (`:2026-07-27-v0.26.0`).** 3-way merge of upstream **v0.26.0** (`568afb3a1`, 429 commits) onto the AEON tree. **Headline:** Gemma-4-26B-A4B hits **1151 tok/s at 128 concurrent** (+46% over the old 32-batch cap) with 0 errors — the old "cap `max-num-seqs` ≤32 with DFlash" guidance is retired. **NVFP4_AWQ checkpoints now load** (Gemma-4-31B-DECKARD: 120/120 `pre_quant_scale` vectors, 33.6 tok/s mean / 45.4 on code, best DFlash acceptance of the fleet at 4.64) — previously impossible on any vLLM. Carries re-verified: #44389 Triton NVFP4-KV (**re-derived** for #44455's 4-D packed layout using NHD-safe slicing — upstream's `as_strided` math silently corrupts KV on GB10), #40898 DFlash SWA on V1 (upstream v0.26.0 now *refuses* our mixed sliding/full drafters on V1), #41703, block-table unpad, cudagraph align, UMA clamp. New: #46253 TP=2 cudagraph fix, #50065 padded-batch draft buffers, #49659 MoE-gated warmup. Dropped (now upstream): our lm_head fix (#47914), #47053/#47356/#45207/#48330. Deps: **FlashInfer 0.6.14**, cutlass-dsl 4.6.0, quack-kernels 0.6.1, apache-tvm-ffi 0.1.10; **torch 2.11.0 unchanged**. ⚠️ **Do NOT set `VLLM_ENABLE_STARTUP_PLAN=1` on GB10** — NVML has no memory support on unified memory; the engine dies at init. `VLLM_USE_V2_MODEL_RUNNER=0` stays baked. TP=2 wired in but **UNTESTED** (no second Spark). Rollback: `:2026-07-16-v0.25.1`.
+
+> ℹ️ **torchcodec is BACK as of 0.27.1** (0.16.0, stable-ABI, torch-2.13-compatible) — video decode works again; the 0.14-vs-torch-2.11 ABI exclusion is history. **NVFP4 backend note:** checkpoints with per-input global scales (e.g. Gemma-4-26B, Qwen3.6-27B) run native **CUTLASS** FP4; the Ornith-35B checkpoint lacks them so it correctly uses **Marlin** — forcing `--linear-backend flashinfer_cutlass` on it crashes (missing `input_global_scale_inv`); re-quantize with CUTLASS-compatible scales to unlock it.
+
+> 🆕 **2026-07-02 — `:latest` is now the v0.24.0 sm_121a build (`:2026-07-01-v0.24.0`).** Rebuilt from source on vLLM v0.24.0 as a 3-way merge that preserves the AEON spec-decode tree. Still carries the three open upstream PRs (#44389 NVFP4-KV, #40898 DFlash SWA, #41703 prefix-cache corruption — all re-verified still unmerged), now **bakes the runtime patches into the source** (DFlash block-table unpad, spec-decode cudagraph alignment / open twin PR #46324), and adds three post-tag fixes: the **UMA negative-cudagraph-estimate clamp** (port of open PR #46932 — negative estimates on unified-memory GPUs silently inflated the KV budget), the **tied-embedding fix for ModelOpt checkpoints** (cherry-pick of merged-post-tag PR #45544 — without it every tied Gemma-4 crashes at load), and a **`use_mm_prefix` signature fix** for the carried NVFP4-KV backend overrides. New in the v0.24.0 base for Spark users: DFlash on the FlashInfer backend (#43081, non-causal prefill), UMA memory-pressure release during weight loading (#45179), `--moe-backend`/`--linear-backend` selection incl. the SM12x `flashinfer_b12x` CuteDSL backends, Dynamic SD per-batch-size draft lengths (#32374), async scheduling default-on, FlashInfer 0.6.12, pinned transformers 5.12.1 (replaces git-HEAD). ⚠️ **Breaking:** v0.24.0 removed `VLLM_NVFP4_GEMM_BACKEND` and the `VLLM_USE_FLASHINFER_MOE_*` env vars — use `--linear-backend flashinfer_cutlass` / `--moe-backend cutlass` instead (recipes below updated). Validated on the full fleet before push: 35B A/B at throughput parity with v0.23.0, DFlash concurrency clean through c=64, Triton NVFP4-KV boot + generation, 26B voice stack healthy (DFlash pos0 acceptance 60–86%). Rollback tag: `:2026-06-18-v0.23.0-dflashfix`.
+
+> 🆕 **2026-06-18 — `:latest` is now the v0.23.0 sm_121a build (`:2026-06-18-v0.23.0-dflashfix`).** Rebuilt from source on vLLM v0.23.0 as a 3-way merge that preserves the AEON spec-decode tree, and adds the **DFlash high-concurrency fix** (port of upstream PR #43982): the drafter previously **crashed at ≥32 concurrent requests** under speculative decoding (padded-vs-unpadded KV block-table shape mismatch) and now scales cleanly to **c=64**. Carries the still-open PR #44389 (NVFP4-KV), #40898 (DFlash SWA), #41703 (prefix-cache corruption). See [What we fixed for the DGX Spark](#what-we-fixed-for-the-dgx-spark) and the [v0.23.0 fleet benchmarks](#earlier-results-superseded-v0230-fleet-benchmarks). Rollback tag: `:2026-06-11-pr41703`.
 
 
-> **Why these flags:** `--quantization modelopt` matches the recommended Multimodal-NVFP4-MTP body; `--kv-cache-dtype fp8_e4m3` is the stable DFlash pairing on GB10; `--gpu-memory-utilization 0.60` leaves room for Qwen3-ASR/Qwen3-TTS sidecars on the same Spark; and `--attention-backend TRITON_ATTN` must be set both on the target model and inside the DFlash JSON because vLLM does not inherit target attention-backend settings into speculative drafters. `--max-model-len 229376` gives one near-full-context session while still leaving KV headroom for output and smaller concurrent agents; `--max-num-seqs 16` and `--max-num-batched-tokens 32768` keep the agent/gateway burst path usable. Leave `--mamba-block-size` unset and let vLLM derive the hybrid GDN geometry. If `git clone` leaves LFS pointer files, re-run `git lfs pull` in the model dir so vLLM sees real weights.
-
-## What's new in vLLM 0.25.x — features & unlocks
+## History: what's new in vLLM 0.25.x and 0.26.0 (earlier builds)
 
 ### 🆕 2026-07-27 build — **vLLM 0.26.0** (429 commits) + NVFP4_AWQ + batch-cap unlock
 
@@ -340,18 +294,20 @@ All three: DFlash on the V1 runner, tool-calling working, DFlash acceptance heal
 
 > 💡 **Speed tips:** GB10 decode is memory-bandwidth-bound, so the real levers are (1) **FP8 KV cache** (`--kv-cache-dtype fp8` with the drafter also on `triton_attn`) — halves KV reads, ~2× KV capacity, DFlash acceptance intact; and (2) mounting a **persistent vLLM cache** (`-v …:/root/.cache/vllm`) so a restart warms in ~2 min instead of re-running the ~13 min cold autotune.
 
-## What's inside
+## What's inside (current 0.35.0 image)
 
 | Component | Version | Why |
 |---|---|---|
-| **vLLM** | 0.27.1 + sm_121a build, AEON spec-decode 3-way merge + 8 cherry-picks | Built from source for GB10; DSpark quantized Markov heads (#50424/#49969), carries #44389 (Triton NVFP4 KV, NHD-safe), #41703, UMA clamp, #48053 thread_local capture; DFlash SWA now upstream on MRv2 (#47914/#48113) |
-| **PyTorch** | 2.11.0+cu130 | CUDA 13.0 with sm_121a (DGX Spark / GB10) compute capability |
-| **transformers** | 5.12.1 | Recognizes `gemma4_unified`, `qwen3_5`, all bleeding-edge model classes |
-| **flashinfer** | 0.6.16.post3 (python+cubin+jit-cache trio) | NVFP4 GEMM kernels, SWA, MLA; prebuilt aarch64 JIT cache — faster cold starts on GB10 |
-| **TurboQuant** | 0.2.0 (AEON-7 fork) | CUDA-graph-safe QJL — 4-bit KV compression on top of vLLM's native KV cache |
-| **modelopt** | available via pip if needed | Quantization framework (not bundled — image stays small for serving) |
+| **vLLM** | 0.35.0 base (`4cc0dd4`) + AEON carry series, engine `0.35.0+aeon.sm121a` | Built for GB10 / SM121; carries #71974, #66792 and a reworked #72087 NVFP4 QSA KV port |
+| **vllm-omni** | 0.35.0rc1 | Omni stack shipped in the image |
+| **PyTorch** | 2.14.0+cu130 | CUDA 13.0, native sm_121a wheel |
+| **Platform** | arm64 (aarch64), slim build with sm12x FlashInfer cubins and JIT cache (sm121a, sm120f) | DGX Spark GB10 |
 
-## v0.23.0 fleet benchmarks — one image, three models
+Features: DFlash2 speculative decoding with per-batch-size depth schedules, n-gram / PLE table offload (file-backed path or upstream `--engram-config '{"disk_offload": true}'`), Qwen4 (qwen4_moe) support, FP8 lm_head copies for the draft and target models. See [What's in the 0.35.0 image](#whats-in-the-0350-image).
+
+## Earlier results (superseded): v0.23.0 fleet benchmarks
+
+Measured on the 2026-06-18 vLLM 0.23.0 image. The `:latest` labels in this section and its charts refer to that build, not to the current image. For current measurements see [Measured: stock vLLM vs the AEON stack on one DGX Spark](#measured-stock-vllm-vs-the-aeon-stack-on-one-dgx-spark).
 
 The whole point of this container is that **a single build runs the entire AEON fleet** on a DGX Spark. The three charts below are the *same* `ghcr.io/aeon-7/aeon-vllm-ultimate:latest` (vLLM 0.23.0 + AEON sm_121a + DFlash) serving three very different architectures — a Gemma-4 MoE, a Qwen3.6 hybrid GDN+attention dense model, and a Qwen3.6 A3B MoE — each scaling cleanly from 1 to **64 concurrent requests** with no crash (the pre-fix image died at c≥32 under speculative decoding).
 
@@ -430,7 +386,7 @@ Long-context hold: Coding draft acceptance is **49.5%** at **~16k** and **29.1%*
 
 ## What we fixed for the DGX Spark
 
-All three models above run on one unified container — **`ghcr.io/aeon-7/aeon-vllm-ultimate:latest`** (= `:2026-06-18-v0.23.0-dflashfix`; rollback `:2026-06-11-pr41703`) — vLLM v0.23.0 built from source for GB10 / sm_121a and merged with the AEON speculative-decoding stack. This is the centerpiece of the build: a set of fixes that take the default "it runs, but it crashes under load and drafting collapses on long context" behavior and turn it into a stable, long-context, high-concurrency local-agent server.
+Earlier builds (superseded): all three models above ran on one container, `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-06-18-v0.23.0-dflashfix` (then `:latest`; rollback `:2026-06-11-pr41703`) — vLLM v0.23.0 built from source for GB10 / sm_121a and merged with the AEON speculative-decoding stack. This is the centerpiece of the build: a set of fixes that take the default "it runs, but it crashes under load and drafting collapses on long context" behavior and turn it into a stable, long-context, high-concurrency local-agent server.
 
 | Fix | What it does | Why it matters on GB10 |
 |---|---|---|
@@ -483,7 +439,7 @@ Both PRs are **open upstream but required** for correct DFlash operation (the z-
 | **Drafter sliding-window ignored** — SWA drafters (e.g. the Gemma-4-26B drafter: 4 of 5 layers SWA-2048) ran all layers as full attention | Long-context requests (>2048 tok history) got ~0% acceptance *per-request* even on a healthy server | #40898 adds DFlash SWA support (per-layer sliding-window wiring + causal SWA drafting metadata) |
 | **Missing Gemma-4 adapter pieces** — no sqrt(hidden) embedding normalizer or final-logit softcapping in the draft path; `flash_attn` drafter rejected on multimodal Gemma targets | Depressed acceptance ceiling (MAL 4.4–6.6 vs z-lab's published 6.1–8.6); forced onto `flex_attention` | #41703 adds both + `use_mm_prefix=False`, enabling the upstream-tested **`flash_attn` drafter** on Gemma-4 |
 
-⚠️ **Recipe note:** Qwen3.6 DFlash on the v0.24.0 Spark image uses `"attention_backend":"TRITON_ATTN"` in the speculative config, matching the top quickstart. Gemma-4 DFlash recipes remain a separate path and may specify `"attention_backend":"flash_attn"` where called out. With these fixes, `--enable-prefix-caching` is **safe again with DFlash** — soak-validated under production fleet traffic.
+⚠️ **Recipe note:** Qwen3.6 DFlash on the v0.24.0 Spark image uses `"attention_backend":"TRITON_ATTN"` in the speculative config, matching the earlier top quickstart. Gemma-4 DFlash recipes remain a separate path and may specify `"attention_backend":"flash_attn"` where called out. With these fixes, `--enable-prefix-caching` is **safe again with DFlash** — soak-validated under production fleet traffic.
 
 ### 🧠 TurboQuant K8V4 — 4-bit KV cache compression
 [0xSero/turboquant](https://github.com/0xSero/turboquant) with the AEON-7 fork applying our [`fix/cuda-graph-safe-qjl-powers`](https://github.com/AEON-7/turboquant/tree/fix/cuda-graph-safe-qjl-powers) patch — caches the `[1, 2, 4, 8, 16, 32, 64, 128]` constant per-device once at module load instead of re-allocating per call. **Without this fix, TurboQuant crashes at boot during CUDA graph capture**; the lazy workaround `--enforce-eager` costs ~30% throughput.
@@ -498,103 +454,17 @@ Built for `TORCH_CUDA_ARCH_LIST="12.1a"` — the sm_121a target for the GB10 in 
 
 ## Deployment recipes
 
-The [Quickstart](#quickstart-dgx-spark-copy-paste) at the top is the canonical daily-driver path (Recipe A). This section is the full deployment matrix: the canonical target is the **AEON-7 Qwen3.6 family** — see [Validated models](#validated-models) below. Pick the variant that matches your hardware, then follow the matching recipe.
+The current single-Spark recipe is [QuickStart: Qwen4 models on one DGX Spark](#quickstart-qwen4-models-on-one-dgx-spark). Full setup list: [AEON4 AGENTS.md](https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED/blob/main/AGENTS.md).
 
-### Pull the image
+**Multi-Spark (TP=2, TP=4):** We have not validated the new TP=2 and TP=4 configs yet. We plan to validate them by December 17, 2026.
 
-```bash
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:latest   # slim, ~8.2 GB pull
-# or pin the current build (vLLM 0.27.1 + sm_121a + DSpark quantized Markov heads)
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:2026-08-16-v0.27.1
-# previous build kept for rollback
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:2026-07-27-v0.26.0
-# previous builds kept for rollback
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:2026-07-16-v0.25.1
-docker pull ghcr.io/aeon-7/aeon-vllm-ultimate:2026-07-14-v0.25.0
-```
+### Earlier results (superseded)
 
-### Recipe A — DGX Spark, DFlash drafter + FP8 KV (recommended for daily-driver)
+This section used to list Recipes A (Qwen3.6 DFlash + FP8 KV, called the daily-driver), B (MTP + NVFP4 KV) and C (TurboQuant K8V4), plus image pull commands that called the 2026-08-16 vLLM 0.27.1 tag the current build. The commands are removed because `:latest` is now the 2026-12-15 vLLM 0.35.0 image. Earlier comparisons kept for reference: on the Qwen3.6-27B MTP-XS body (measured 2026-04-28), DFlash beat MTP by +56% median and +150% peak; on Qwen3.6-35B-A3B the two were at parity.
 
-This is the **measured-best config** for DGX Spark per the AEON-7 Qwen3.6 routing memo: on the **Qwen3.6-27B MTP-XS body**, the **DFlash drafter beats the MTP-method by +56 % median / +150 % peak** on Spark's unified-memory GB10 (measured 2026-04-28). Note this is a 27B-XS-body result — **Qwen3.6-35B-A3B is at parity** (no DFlash win; its 8-layer all-full-attention drafter draws even with MTP-style decoding).
+## Earlier results (superseded): benchmarks on earlier images
 
-> ⚠️ **DFlash + NVFP4 KV is not yet compatible on sm_121a (still true on the v0.23.0 build).** The DFlash drafter uses non-causal attention (parallel candidate generation), and none of the currently-built backends pair non-causal with NVFP4 KV on Spark:
-> - `FLASH_ATTN` — doesn't support NVFP4 KV
-> - `FLASHINFER` — supports NVFP4 KV but requires **SM100** (we're on SM121)
-> - `TRITON_ATTN` — supports NVFP4 KV but is **causal-only**
->
-> Use **`--kv-cache-dtype fp8_e4m3`** with DFlash. NVFP4 KV works cleanly with causal speculators (`mtp`, `qwen3_5_mtp`, `eagle3`, `ngram`) — see Recipe B.
-
-This is the recipe in the [top Quickstart](#quickstart-dgx-spark-copy-paste) — the full pull-container + pull-model + pull-drafter + serve block is there; don't duplicate it here. The serve flags below are the same ones; this section just explains each.
-
-**Key flags**:
-- `--quantization modelopt` — the recommended **Multimodal-NVFP4-MTP** body is a modelopt NVFP4 checkpoint. (The older `-NVFP4` production body is compressed-tensors `format: nvfp4-pack-quantized` → use `--quantization compressed-tensors` for that one.)
-- `--kv-cache-dtype fp8_e4m3` — DFlash is non-causal and incompatible with NVFP4 KV on Spark today (see Recipe B for NVFP4 KV with MTP).
-- `--speculative-config '{"method":"dflash",...}'` — `method: "dflash"` is the native vLLM speculator (not `"speculators"`).
-- `--attention-backend TRITON_ATTN` plus `"attention_backend":"TRITON_ATTN"` inside the DFlash JSON — vLLM does not inherit target attention-backend settings into speculative drafters.
-- `--max-num-batched-tokens 32768` — must accommodate long agent startup prompts plus `num_speculative_tokens × max_num_seqs` headroom.
-- Leave `--mamba-block-size` unset — vLLM now derives the hybrid GatedDeltaNet + attention cache geometry correctly.
-- `--gpu-memory-utilization` — **keep this ≤ 0.88 on DGX Spark.** The quickstart uses `0.60` so Qwen3-ASR/Qwen3-TTS sidecars can share the GPU without forcing unified-memory pressure. Raise toward `0.75-0.85` only when the LLM is the dominant workload.
-
-> 💡 **Drafter materialization note.** vLLM bind-mounts the drafter dir but can't follow symlinks that point **outside** the mount (e.g. into the HF cache `blobs/` dir). After `huggingface-cli download`, either pass `--local-dir-use-symlinks=False` *or* `cp -L $HF_CACHE/snapshots/<hash>/* /models/Qwen3.6-27B-DFlash-drafter/` so the files are real, not symlinks. This pitfall cost us 4 startup failures.
-
-### Recipe B — MTP self-speculation + NVFP4 KV (capacity-bound workloads)
-
-For workloads where **KV capacity is the bottleneck** (long context, many concurrent streams), use the modelopt **MTP-XS** body with NVFP4 KV cache — the smaller body maximizes KV headroom. This is the only Spark recipe that exercises PR #44389's ~3× KV capacity gain today. *(If you have VRAM to spare and want higher-quality output, the full **Multimodal-NVFP4-MTP** body drops in here too, at a small KV-headroom cost.)*
-
-```bash
-docker run -d --name aeon-vllm \
-    --gpus all --ipc=host --shm-size=16g --net=host \
-    -v /models/Qwen3.6-27B-AEON-MTP-XS:/model:ro \
-    --entrypoint vllm \
-    ghcr.io/aeon-7/aeon-vllm-ultimate:latest \
-    serve /model \
-        --served-model-name aeon \
-        --quantization modelopt \
-        --kv-cache-dtype nvfp4 \
-        --speculative-config '{"method":"qwen3_5_mtp","num_speculative_tokens":3}' \
-        --max-model-len 32768 --max-num-seqs 8 \
-        --gpu-memory-utilization 0.60 \
-        --enable-chunked-prefill --enable-prefix-caching \
-        --trust-remote-code
-```
-
-> ⚠️ **MTP throughput is lower than DFlash on Spark (Qwen3.6-27B).** Measured 2026-04-28 on the **Qwen3.6-27B MTP-XS body**: DFlash beats MTP by **+56 % median / +150 % peak** with the same XS body. (On **Qwen3.6-35B-A3B** the two are at **parity** — its 8-layer all-full-attention drafter has no DFlash win.) Use MTP only when you need NVFP4 KV's ~3× capacity (long contexts or higher batch sizes) **and** can accept the lower throughput. For pure throughput on Spark, use Recipe A. For dedicated-VRAM Blackwell (RTX PRO 6000, B100/B200), MTP is the right choice everywhere.
-
-### Recipe C — TurboQuant K8V4 (4-bit KV, extreme capacity)
-
-```bash
-docker run -d --name aeon-vllm \
-    --gpus all --ipc=host --shm-size=16g --net=host \
-    -e VLLM_USE_TURBOQUANT=1 \
-    -e TURBOQUANT_KV_BITS=4 \
-    -v /models/Qwen3.6-27B-AEON-NVFP4:/model:ro \
-    --entrypoint vllm \
-    ghcr.io/aeon-7/aeon-vllm-ultimate:latest \
-    serve /model \
-        --quantization compressed-tensors \
-        --kv-cache-dtype fp8 \
-        --max-num-seqs 16 \
-        ...
-```
-
-> ⚠️ **Cannot mix** TurboQuant K8V4 with `--kv-cache-dtype nvfp4`. Pick one. K8V4 wins on raw capacity (4-bit K + 4-bit V); NVFP4 KV wins on quality at ~3× capacity.
-
-### Smoke test
-
-```bash
-curl -s http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "aeon",
-    "messages": [{"role": "user", "content": "Hello!"}],
-    "max_tokens": 64,
-    "temperature": 0.0
-  }' | jq .choices[0].message.content
-```
-
-## Benchmarks
-
-> For the current **v0.23.0 per-model decode tables and 1→64 concurrency charts**, see [v0.23.0 fleet benchmarks](#v0230-fleet-benchmarks--one-image-three-models) above. The benchmarks below are **prior-image validation gates and config-selection A/Bs** (`2026-06-11-pr41703` and `2026-06-04` era) — kept for the DFlash-correctness story and the KV/speculator config comparison, which still hold on the v0.23.0 build.
+> All numbers in this section were measured on earlier images (`2026-06-11-pr41703` and `2026-06-04` era, and the v0.23.0 fleet section above). Current measurements are in [Measured: stock vLLM vs the AEON stack on one DGX Spark](#measured-stock-vllm-vs-the-aeon-stack-on-one-dgx-spark).
 
 ### Gemma-4-26B-A4B + DFlash — DFlash-correctness validation gates (image `2026-06-11-pr41703`)
 
@@ -608,29 +478,14 @@ curl -s http://localhost:8000/v1/chat/completions \
 | Long-context throughput | ~46 tok/s (APC unusable) | **78 tok/s** (APC accelerates the cached prefix) |
 | Live production probe (voice fleet, post-deploy) | — | **60% acceptance / MAL 7.0** |
 
-Mean acceptance length now lands in z-lab's published 6.1–8.6 range. KV at this profile: 726k tokens / 3.94× concurrency at 180k ctx. Serve command:
-
-```bash
-docker run -d --name gemma26b --gpus all --ipc=host --net=host --shm-size=16g \
-  -v /models/Gemma-4-26B-A4B-it-Uncensored-NVFP4:/model:ro \
-  -v /models/gemma-4-26B-A4B-it-DFlash:/drafter:ro \
-  -e TORCH_CUDA_ARCH_LIST=12.1a \
-  --entrypoint bash ghcr.io/aeon-7/aeon-vllm-ultimate:latest -lc 'exec vllm serve /model \
-    --quantization compressed-tensors --trust-remote-code \
-    --attention-backend triton_attn \
-    --linear-backend flashinfer_cutlass \
-    --max-model-len 184320 --max-num-seqs 32 --max-num-batched-tokens 32768 \
-    --gpu-memory-utilization 0.68 --enable-chunked-prefill --enable-prefix-caching \
-    --enable-auto-tool-choice --tool-call-parser gemma4 --reasoning-parser gemma4 \
-    --speculative-config "{\"method\":\"dflash\",\"model\":\"/drafter\",\"num_speculative_tokens\":10,\"attention_backend\":\"flash_attn\"}"'
-```
+Mean acceptance length now lands in z-lab's published 6.1–8.6 range. KV at this profile: 726k tokens / 3.94× concurrency at 180k ctx. The serve command for that earlier image is omitted.
 
 ### Qwen3.6 benchmarks (image `2026-06-04` era)
 
 Measured on **DGX Spark GB10 (sm_121a)** with the historical 2026-06-04-era
 recipe: `--max-num-seqs 8 --max-model-len 8192 --gpu-memory-utilization 0.78
 --enable-chunked-prefill --enable-prefix-caching --mamba-block-size 256
---quantization {compressed-tensors|modelopt}`. Current v0.24 quickstarts use
+--quantization {compressed-tensors|modelopt}`. The v0.24 quickstarts of that time used
 `--gpu-memory-utilization 0.60` for ASR/TTS sidecar headroom and leave
 `--mamba-block-size` unset.
 
@@ -711,11 +566,19 @@ Methodology + plotting in [`bench_summary.md`](bench_summary.md).
 
 ## Validated models
 
-This image is **purpose-built around the AEON-7 Qwen3.6 family** for DGX Spark. Other Blackwell-class models work but are not the canonical target.
+Current flagship model (2026-12-15 vLLM 0.35.0 image): [AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4) with the DFlash2 drafter [incoai/Qwen4-35B-A3B-DFlash2](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2). The table below lists the models validated on earlier builds.
+
+| Model | Quant format | Spec method | Status |
+|---|---|---|---|
+| [AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4) | NVFP4 | DFlash2 drafter | Current flagship, measured 2026-12-16 (see [Measured](#measured-stock-vllm-vs-the-aeon-stack-on-one-dgx-spark)) |
+
+Earlier builds (superseded):
+
+Earlier builds were purpose-built around the AEON-7 Qwen3.6 family for DGX Spark.
 
 | Model | Quant format | Spec method | Status | Notes |
 |---|---|---|---|---|
-| [AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-Multimodal-NVFP4-MTP](https://huggingface.co/AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-Multimodal-NVFP4-MTP) | modelopt NVFP4 (GDN preserved BF16) | DFlash drafter (or native MTP) | ✅ **Recommended Spark daily-driver** — parity speed with XS, higher quality-eval scores | `--quantization modelopt`; pair with [`z-lab/Qwen3.6-27B-DFlash`](https://huggingface.co/z-lab/Qwen3.6-27B-DFlash); image+video capable |
+| [AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-Multimodal-NVFP4-MTP](https://huggingface.co/AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-Multimodal-NVFP4-MTP) | modelopt NVFP4 (GDN preserved BF16) | DFlash drafter (or native MTP) | Recommended Spark daily-driver on earlier builds — parity speed with XS, higher quality-eval scores | `--quantization modelopt`; pair with [`z-lab/Qwen3.6-27B-DFlash`](https://huggingface.co/z-lab/Qwen3.6-27B-DFlash); image+video capable |
 | [AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-NVFP4](https://huggingface.co/AEON-7/Qwen3.6-27B-AEON-Ultimate-Uncensored-NVFP4) | compressed-tensors `nvfp4-pack-quantized` | DFlash drafter | ✅ Benchmarked in this card (heavier 26 GB body) | Prefer the Multimodal-NVFP4-MTP body above; pair with [`z-lab/Qwen3.6-27B-DFlash`](https://huggingface.co/z-lab/Qwen3.6-27B-DFlash) |
 | [AEON-7/Gemma-4-26B-A4B-it-Uncensored-NVFP4](https://huggingface.co/AEON-7/Gemma-4-26B-A4B-it-Uncensored-NVFP4) | compressed-tensors `nvfp4-pack-quantized` | DFlash drafter | ✅ **Fleet-benchmarked** in the v0.23.0 section above | Drafter **must** use `attention_backend: flash_attn` on this image; pair with z-lab `gemma-4-26B-A4B-it-DFlash` |
 | [AEON-7/Qwen3.6-35B-A3B-heretic-NVFP4](https://huggingface.co/AEON-7/Qwen3.6-35B-A3B-heretic-NVFP4) | compressed-tensors `nvfp4-pack-quantized` | DFlash drafter | ✅ **Fleet-benchmarked** in the v0.23.0 section above | A3B MoE; 8-layer all-full-attn drafter (no SWA/`--mamba-block-size` needed); optimal n≈10–11 |
@@ -754,9 +617,9 @@ ValueError: ... kv_cache_dtype=fp8_e4m3, ..., use_non_causal=True. Reasons:
   TURBOQUANT: [kv_cache_dtype not supported, non-causal attention not supported]
 ```
 
-This is a **current-state limitation of the v0.23.0 build on sm_121a**: DFlash's non-causal (parallel candidate) attention has no FP8/NVFP4 KV kernel partner on GB10 today — `FLASH_ATTN` is BF16-KV only, and both `FLASHINFER` and `TRITON_ATTN` dropped their non-causal path in PR #44389's refactor (FlashInfer's NVFP4 KV also needs SM100). NVFP4/FP8 KV will pair with DFlash once either (a) the Triton backend gains a non-causal kernel or (b) FLASHINFER's non-causal + FP8 path returns. Until then, run DFlash with **`--kv-cache-dtype auto`** (BF16), or use a causal speculator (Recipe B) for NVFP4 KV.
+This is a **limitation of the v0.23.0 build on sm_121a**: DFlash's non-causal (parallel candidate) attention has no FP8/NVFP4 KV kernel partner on GB10 today — `FLASH_ATTN` is BF16-KV only, and both `FLASHINFER` and `TRITON_ATTN` dropped their non-causal path in PR #44389's refactor (FlashInfer's NVFP4 KV also needs SM100). NVFP4/FP8 KV will pair with DFlash once either (a) the Triton backend gains a non-causal kernel or (b) FLASHINFER's non-causal + FP8 path returns. Until then, run DFlash with **`--kv-cache-dtype auto`** (BF16), or use a causal speculator (Recipe B) for NVFP4 KV.
 
-**Workaround for NVFP4 KV**: use a **causal** speculator (`mtp`, `qwen3_5_mtp`, `eagle3`, `ngram`, `ngram_gpu`) — see Recipe B. The Triton NVFP4-KV path supports those.
+**Workaround for NVFP4 KV**: use a **causal** speculator (`mtp`, `qwen3_5_mtp`, `eagle3`, `ngram`, `ngram_gpu`) — see the earlier Recipe B (superseded). The Triton NVFP4-KV path supports those.
 
 
 ### Gemma-4-12B-AEON variants
@@ -768,17 +631,17 @@ This is a **current-state limitation of the v0.23.0 build on sm_121a**: DFlash's
 
 ### Gemma-4-26B-A4B-NVFP4 — *badly-quantized vision-embedder variant only*
 
-> This entry is specific to the **variant whose vision embedder was quantized**. The **correctly-quantized** [`Gemma-4-26B-A4B-it-Uncensored-NVFP4`](https://huggingface.co/AEON-7/Gemma-4-26B-A4B-it-Uncensored-NVFP4) (vision embedder excluded as BF16) is **fleet-benchmarked and works** on the v0.23.0 `:latest` image — see the [fleet section](#v0230-fleet-benchmarks--one-image-three-models).
+> This entry is specific to the **variant whose vision embedder was quantized**. The **correctly-quantized** [`Gemma-4-26B-A4B-it-Uncensored-NVFP4`](https://huggingface.co/AEON-7/Gemma-4-26B-A4B-it-Uncensored-NVFP4) (vision embedder excluded as BF16) is **fleet-benchmarked and works** on the v0.23.0 image (then `:latest`) — see the [fleet section](#earlier-results-superseded-v0230-fleet-benchmarks).
 
 For the badly-quantized variant, vLLM creates the `embed_vision.embedding_projection` as a quantized `ReplicatedLinear`, but the checkpoint has only the unquantized `embed_vision.embedding_projection.weight` (because `embed_vision*` was excluded during quantization). Weight-loading mismatch. Likely an `exclude_modules` wildcard handling bug in PR #44389's refactor.
 
-### For Gemma-4 production today
+### Gemma-4 on the v0.23.0 image (earlier build)
 
-The **correctly-quantized** `Gemma-4-26B-A4B-it-Uncensored-NVFP4` body + z-lab `gemma-4-26B-A4B-it-DFlash` drafter is fleet-benchmarked on the current v0.23.0 `:latest` image (see the [fleet section](#v0230-fleet-benchmarks--one-image-three-models)). The variants in the table above (`Gemma-4-12B-AEON-*`, `Gemma-4-26B-A4B-NVFP4` with a quantized vision embedder) fail for **model-side** reasons that are independent of this container — they fail on any vLLM build.
+The **correctly-quantized** `Gemma-4-26B-A4B-it-Uncensored-NVFP4` body + z-lab `gemma-4-26B-A4B-it-DFlash` drafter was fleet-benchmarked on the v0.23.0 image (then `:latest`) (see the [fleet section](#earlier-results-superseded-v0230-fleet-benchmarks)). The variants in the table above (`Gemma-4-12B-AEON-*`, `Gemma-4-26B-A4B-NVFP4` with a quantized vision embedder) fail for **model-side** reasons that are independent of this container — they fail on any vLLM build.
 
 ## Build provenance
 
-Current `:latest` (= `:2026-06-18-v0.23.0-dflashfix`) built 2026-06-18 on DGX Spark (GB10, 128 GB unified memory) — **vLLM v0.23.0 compiled from source for sm_121a** as a 3-way merge that preserves the AEON spec-decode tree (`TORCH_CUDA_ARCH_LIST=12.1a`, full CUDA compile). Carries the still-open upstream PRs #44389 (Triton NVFP4 KV), #40898 (DFlash SWA), #41703 (prefix-cache corruption immunity), plus the new in-tree DFlash high-concurrency fix (port of upstream PR #43982). Rollback tag: `:2026-06-11-pr41703` (vLLM 0.22.1 era). Earlier `:2026-06-04-pr44389` source pin was [`lesj0610/vllm@lesj/triton-nvfp4-kv-fork-20260602`](https://github.com/lesj0610/vllm/tree/lesj/triton-nvfp4-kv-fork-20260602) commit `e8c77b85`.
+Current `:latest` (= `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8`, digest `sha256:b6fefb133ea668ced7fdd276c5950cb0da07722870d95e53a2941d1540a9b95e`): vLLM v0.35.0 (`4cc0dd4`) plus the AEON carry series, engine `0.35.0+aeon.sm121a`, built 2026-12-15 for sm_121a, with `vllm-omni` 0.35.0rc1, torch 2.14.0+cu130. Earlier `:latest`: `:2026-06-18-v0.23.0-dflashfix` (vLLM v0.23.0), built 2026-06-18 on DGX Spark (GB10) as a 3-way merge that preserves the AEON spec-decode tree (`TORCH_CUDA_ARCH_LIST=12.1a`). That build carried the then-open upstream PRs #44389 (Triton NVFP4 KV), #40898 (DFlash SWA), #41703 (prefix-cache corruption immunity), plus the in-tree DFlash high-concurrency fix (port of upstream PR #43982). Its rollback tag was `:2026-06-11-pr41703` (vLLM 0.22.1 era). Earlier `:2026-06-04-pr44389` source pin was [`lesj0610/vllm@lesj/triton-nvfp4-kv-fork-20260602`](https://github.com/lesj0610/vllm/tree/lesj/triton-nvfp4-kv-fork-20260602) commit `e8c77b85`.
 
 Dockerfile + patches + verify script live in this repo ([AEON-7/vllm-ultimate-dgx-spark](https://github.com/AEON-7/vllm-ultimate-dgx-spark)).
 

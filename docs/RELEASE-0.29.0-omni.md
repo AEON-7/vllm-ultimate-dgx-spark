@@ -1,5 +1,7 @@
 # RELEASE — aeon-vllm-ultimate 0.29.0-omni
 
+> **Earlier build (history).** This file describes an earlier build or an earlier model's setup. The current image (checked 2026-12-16) is `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8` (= `:latest`, digest `sha256:b6fefb133ea668ced7fdd276c5950cb0da07722870d95e53a2941d1540a9b95e`, vLLM 0.35.0). Where this file says `:latest`, current, or recommended, that applied to the build named here. Current setup: [README, Qwen4 on DGX Spark](../README.md#qwen4-on-dgx-spark-vllm-0350-image).
+
 **Tag:** `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-09-11-v0.29.0-omni`  
 **Digest:** `sha256:2421bb1228a85370c1c50adb31f605c4361acf4d48d65282fcb919e74f34fae7`  
 **Base:** upstream vLLM **v0.29.0**, compiled for **sm_121a** (DGX Spark / GB10)  

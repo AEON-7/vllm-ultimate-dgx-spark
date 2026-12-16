@@ -1,3 +1,5 @@
+# Earlier build file (history): this Dockerfile builds an earlier image (vLLM 0.22 era). It is not the build file of the current image.
+# Current image (checked 2026-12-16): ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8 (= :latest).
 # aeon-vllm-ultimate + PR#41703(+#40898): DFlash SWA drafter + rejected-slot
 # masking (fixes drafter-KV corruption under prefix caching) + Gemma4 fixes.
 # Thin Python overlay — both PRs touch only .py files; compiled artifacts unchanged.

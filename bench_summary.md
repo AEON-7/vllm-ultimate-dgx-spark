@@ -1,5 +1,7 @@
 # AEON vLLM Ultimate — DGX Spark benchmark summary
 
+> **Earlier build (history).** This file describes an earlier build or an earlier model's setup. The current image (checked 2026-12-16) is `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8` (= `:latest`, digest `sha256:b6fefb133ea668ced7fdd276c5950cb0da07722870d95e53a2941d1540a9b95e`, vLLM 0.35.0). Where this file says `:latest`, current, or recommended, that applied to the build named here. Current setup: [README, Qwen4 on DGX Spark](README.md#qwen4-on-dgx-spark-vllm-0350-image).
+
 Hardware: 1× NVIDIA GB10 (DGX Spark, sm_121a), 128 GB unified memory.
 Container: `ghcr.io/aeon-7/aeon-vllm-ultimate:v0.22.1-pr44389-spark`
 (vLLM 0.22.1 + PR #44389 + AEON sm_121a patches).

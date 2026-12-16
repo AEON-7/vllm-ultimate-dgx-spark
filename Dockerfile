@@ -1,3 +1,5 @@
+# Earlier build file (history): this Dockerfile builds an earlier image (vLLM 0.27.1). It is not the build file of the current image.
+# Current image (checked 2026-12-16): ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8 (= :latest).
 # Ultimate vLLM image for DGX Spark (GB10 / sm_121a) — v0.27.1 base
 # - Source: vLLM v0.27.1 (= v0.27.0 + #50424 quantized DSpark Markov heads) 3-way merged onto
 #     the AEON tree (aeon-v0.26.0). Only 7 conflicts this cycle. Post-merge cherry-picks
