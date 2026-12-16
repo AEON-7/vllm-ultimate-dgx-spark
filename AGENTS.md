@@ -23,6 +23,8 @@ For Qwen4 models, follow [Qwen4 on DGX Spark (vLLM 0.35.0 image)](README.md#qwen
 | Aggregate, 64 concurrent requests (tok/s) | 495.1 | 581.6 |
 | Agentic single-stream, median (tok/s) | 46.81 | 246.83 |
 
+- **Shared option (optional):** when the Spark also runs ComfyUI or other apps, use `--gpu-memory-utilization 0.55` and `--max-num-seqs 32` instead, all other flags unchanged. Disclaimer: performance and capacity are lower than the dedicated profile, to leave room for the other apps. Measured on gb10-01, 2026-12-16: about 49 GiB MemAvailable free at idle (dedicated about 17 GiB), at least 42 GiB under load (dedicated about 10-11 GiB), KV 676,295 tokens (dedicated 1,348,039), single-stream 113.28 tok/s (dedicated 115.35), 436.0 tok/s at 32 concurrent (dedicated 489.1). Details and command: [Shared option](README.md#qs-qwen4-shared). The dedicated S7 config stays the default.
+
 **Multi-Spark (TP=2, TP=4):** We have not validated the new TP=2 and TP=4 configs yet. We plan to validate them by December 17, 2026.
 
 ## Hard requirements

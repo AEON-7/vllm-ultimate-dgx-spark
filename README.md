@@ -136,6 +136,60 @@ curl -s "http://localhost:$PORT/v1/chat/completions" -H "Content-Type: applicati
 
 **Only AEON4-35B-A3B-LIBERATED-NVFP4 was measured with this recipe.** Other Qwen4-35B-A3B checkpoints are expected to work with the same flags, but they are untested. The FP8 and BF16 builds of AEON4 have their own setups in AGENTS.md, carried over from earlier docs and not yet benchmarked on this image.
 
+#### <a id="qs-qwen4-shared"></a>Shared option: one DGX Spark that also runs ComfyUI or other apps (optional)
+
+> **Disclaimer: shared profile.** Use this only when the Spark also runs other apps, such as ComfyUI. Performance and capacity are lower than the dedicated profile, to leave room for the other apps. Compared with dedicated S7 on the same node, the KV cache is about half (676,295 vs 1,348,039 tokens), the server takes at most 32 requests at once instead of 64, and aggregate throughput at 32 concurrent requests was 10.9% lower (436.0 vs 489.1 tok/s). At 32 concurrent requests, requests waited for KV cache: median first token 3.91 s, against 0.54 s for dedicated. Single-stream decode was close to dedicated (113.28 vs 115.35 tok/s, 1.8% lower). The dedicated profile stays the default when the Spark serves only this model.
+
+The shared profile is the QuickStart command above with two changes: `--gpu-memory-utilization 0.55` instead of 0.80, and `--max-num-seqs 32` instead of 64. Everything else is the same, including `--max-model-len 65536`.
+
+| Measured (gb10-01, 2026-12-16) | Stock vLLM | Dedicated S7 (default) | **Shared** | Shared with 24 GiB co-tenant load |
+|---|---|---|---|---|
+| util / max-num-seqs | 0.80 / default | 0.80 / 64 | **0.55 / 32** | 0.55 / 32 |
+| Free unified memory at idle, MemAvailable (GiB) | not recorded | 16.8 (17.7 this session) | **48.9** | 24.1 while the co-tenant held memory |
+| Free unified memory, lowest in the run (GiB) | 15.3 | 10.2 (10.8 this session) | **42.3** | 18.2 |
+| KV cache (tokens) | 3,199,391 | 1,348,039 | **676,295** | 674,474 |
+| Full 65,536-token requests that fit in KV at once | 48.8x | 20.6x | **10.3x** | 10.3x |
+| Max concurrent requests | - | 64 | **32** | 32 |
+| Single-stream decode, geomean over 7 categories (tok/s) | 46.39 | 115.35 | **113.28** | 115.87 |
+| Aggregate, 1 concurrent request (tok/s) | 45.7 | 92.9 | **92.3** | 94.2 |
+| Aggregate, 4 concurrent requests (tok/s) | 121.7 | 162.7 | **162.3** | 171.6 |
+| Aggregate, 8 concurrent requests (tok/s) | 181.0 | 256.9 | **252.9** | 259.1 |
+| Aggregate, 16 concurrent requests (tok/s) | 259.3 | 350.2 | **336.1** | 335.9 |
+| Aggregate, 32 concurrent requests (tok/s) | 356.4 | 489.1 | **436.0** | 430.1 |
+| Aggregate, 64 concurrent requests (tok/s) | 495.1 | 581.6 | not available (32 seqs) | not available |
+| Cold first token, 8k prompt (s, mean of 2) | 1.97 | 1.87 | **1.64** | 3.48 (5.30 then 1.67) |
+| Cold first token, 60k prompt (s, mean of 2) | 15.14 | 13.68 | **13.63** | 13.74 |
+
+- **Room for other apps:** the shared profile left about 49 GiB free at idle and at least 42 GiB during the benchmark, against about 17-18 GiB at idle and about 10-11 GiB under load for dedicated. With a 24 GiB co-tenant load, at least 18.2 GiB stayed free. With a 32 GiB co-tenant load, the lowest free memory was 10.7 GiB, and the co-tenant process gave back 2 GiB to stay above its own 12 GiB floor, so leave the other apps well under about 30 GiB in total.
+- **First cold request with a co-tenant:** with the 24 GiB co-tenant, the first cold 8k request took 5.30 s (repeat run 5.12 s); the second cold 8k run took 1.67 s. Without a co-tenant it was 1.64 s.
+- **Lower util, more room:** util 0.45 with 32 seqs was also measured. It left 61.1 GiB free at idle and at least 54.4 GiB under load, with 433,265 KV tokens (6.6x full 65,536-token requests). Single-stream decode was 113.48 tok/s, and the ladder gave 96.7 / 172.5 / 256.3 / 338.8 / 357.4 tok/s at 1 / 4 / 8 / 16 / 32 concurrent requests, with median first token 10.16 s at 32.
+- **64k context:** max-model-len stays 65,536. One full 65,536-token request fits with margin (KV holds 10.3x that).
+- **DFlash schedule:** unchanged from dedicated. Its last entry covers 25 to 64 requests in flight; with max-num-seqs 32 only the part up to 32 can be reached, and the rest has no effect.
+
+Measured on gb10-01 (DGX Spark, GB10) on 2026-12-16, about 4:40 to 5:45 PM ET. Method: the same harness, per-category prompts and concurrency ladder as the dedicated S7 measurement. Single-stream decode is the median of 3 greedy 512-token answers per category, over 7 categories (agent, code, math, prose, reasoning, chat, extraction). The ladder uses mixed-category prompts with 256-token greedy answers at 1 to 32 concurrent requests (64 for dedicated and stock). Cold first token is measured on about 8k and 60k token prompts after the n-gram table is evicted from the page cache, 2 runs each. Free unified memory is MemAvailable from /proc/meminfo, sampled every second. Stock and dedicated S7 columns are the earlier runs of the same day on gb10-01 (about 8 to 11 AM ET). Memory for those runs is from the run logs: MemAvailable at ready (idle) and the lowest value during the benchmark. The co-tenant column is the shared profile with a separate process holding 24 GiB of touched memory, standing in for another app. 0 errors in every cell. All runs are lossless: same weights, same flags apart from util and max-num-seqs.
+
+Start it with the variables from the QuickStart above:
+
+```bash
+docker run -d --name aeon4 --restart unless-stopped --gpus all --ipc host --shm-size 16g \
+  -p "$PORT":8000 \
+  -v "$MODEL_DIR":/model:ro \
+  -v "$DRAFT_DIR":/draft:ro \
+  -e AEON_DRAFT_LMHEAD_FP8=1 -e AEON_TARGET_LMHEAD_FP8=1 -e AEON_PLE_FILE_DIR= \
+  --entrypoint vllm "$AEON_IMAGE" \
+  serve /model --served-model-name aeon4 --trust-remote-code \
+    --gpu-memory-utilization 0.55 --max-model-len 65536 \
+    --max-num-seqs 32 --max-num-batched-tokens 16384 \
+    --enable-prefix-caching --moe-backend flashinfer_cutlass \
+    --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4 \
+    --override-generation-config '{"repetition_penalty":1.0}' \
+    --host 0.0.0.0 --port 8000 --async-scheduling --block-size 2304 \
+    --engram-config '{"disk_offload": true}' \
+    --speculative-config '{"method":"dflash","model":"/draft","num_speculative_tokens":6,"num_speculative_tokens_per_batch_size":[[1,1,6],[2,2,5],[3,3,4],[4,24,3],[25,64,2]],"quantization":"fp8"}'
+```
+
+Health check and chat test are the same as the QuickStart above. With nothing else running, expect about 49 GiB MemAvailable once the server is idle (measured 48.9).
+
 **Multi-Spark (TP=2, TP=4):** We have not validated the new TP=2 and TP=4 configs yet. We plan to validate them by December 17, 2026.
 
 Full setup list (dedicated or shared single Spark, TP=2, TP=4, FP8, BF16), agent bring-up and troubleshooting: [AEON4 AGENTS.md](https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED/blob/main/AGENTS.md).
