@@ -1,5 +1,7 @@
 # AGENTS.md — AEON vLLM Ultimate (DGX Spark / Blackwell)
 
+> **Current image (checked 2026-12-16):** `:latest` is `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8` (vLLM 0.35.0, sha256:b6fefb133ea6...). The recipes below are for earlier builds (vLLM 0.27.1 era) and keep their tags. For Qwen4 models, follow [Qwen4 on DGX Spark (vLLM 0.35.0 image)](README.md#qwen4-on-dgx-spark-vllm-0350-image) in the README, or [AEON4 AGENTS.md](https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED/blob/main/AGENTS.md).
+
 Instructions for autonomous agents (Claude Code, OpenAI Codex, Cursor,
 Aider, custom harnesses) on how to **pull, configure, serve, and
 benchmark** this container correctly on a DGX Spark or other consumer

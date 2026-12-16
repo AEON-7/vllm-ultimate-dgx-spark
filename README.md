@@ -1,7 +1,7 @@
 # AEON vLLM Ultimate — DGX Spark / Blackwell
 
 [![docker](https://img.shields.io/badge/ghcr.io-aeon--7%2Faeon--vllm--ultimate-blue?logo=docker)](https://ghcr.io/aeon-7/aeon-vllm-ultimate)
-[![vLLM](https://img.shields.io/badge/vLLM-0.29.0%2Baeon.sm__121a.omni-orange)](https://github.com/vllm-project/vllm)
+[![vLLM](https://img.shields.io/badge/vLLM-0.35.0%2Baeon.sm__121a-orange)](https://github.com/vllm-project/vllm)
 [![sm_121a](https://img.shields.io/badge/sm__121a-DGX%20Spark-green)](https://www.nvidia.com/en-us/data-center/dgx-spark/)
 
 [![Buy me a coffee on LotusMake](https://lotusmake.com/badges/coffee-light.v2.svg)](https://lotusmake.com/support) [![Subscribe on lotusmake.com](https://lotusmake.com/badges/subscribe-light.v2.svg)](https://lotusmake.com/support?mode=tiers)
@@ -33,6 +33,151 @@ Built on **vLLM v0.29.0 compiled from source for sm_121a (see 0.29-omni release 
 > 🆕 **2026-07-02 — `:latest` is now the v0.24.0 sm_121a build (`:2026-07-01-v0.24.0`).** Rebuilt from source on vLLM v0.24.0 as a 3-way merge that preserves the AEON spec-decode tree. Still carries the three open upstream PRs (#44389 NVFP4-KV, #40898 DFlash SWA, #41703 prefix-cache corruption — all re-verified still unmerged), now **bakes the runtime patches into the source** (DFlash block-table unpad, spec-decode cudagraph alignment / open twin PR #46324), and adds three post-tag fixes: the **UMA negative-cudagraph-estimate clamp** (port of open PR #46932 — negative estimates on unified-memory GPUs silently inflated the KV budget), the **tied-embedding fix for ModelOpt checkpoints** (cherry-pick of merged-post-tag PR #45544 — without it every tied Gemma-4 crashes at load), and a **`use_mm_prefix` signature fix** for the carried NVFP4-KV backend overrides. New in the v0.24.0 base for Spark users: DFlash on the FlashInfer backend (#43081, non-causal prefill), UMA memory-pressure release during weight loading (#45179), `--moe-backend`/`--linear-backend` selection incl. the SM12x `flashinfer_b12x` CuteDSL backends, Dynamic SD per-batch-size draft lengths (#32374), async scheduling default-on, FlashInfer 0.6.12, pinned transformers 5.12.1 (replaces git-HEAD). ⚠️ **Breaking:** v0.24.0 removed `VLLM_NVFP4_GEMM_BACKEND` and the `VLLM_USE_FLASHINFER_MOE_*` env vars — use `--linear-backend flashinfer_cutlass` / `--moe-backend cutlass` instead (recipes below updated). Validated on the full fleet before push: 35B A/B at throughput parity with v0.23.0, DFlash concurrency clean through c=64, Triton NVFP4-KV boot + generation, 26B voice stack healthy (DFlash pos0 acceptance 60–86%). Rollback tag: `:2026-06-18-v0.23.0-dflashfix`.
 
 > 🆕 **2026-06-18 — `:latest` is now the v0.23.0 sm_121a build (`:2026-06-18-v0.23.0-dflashfix`).** Rebuilt from source on vLLM v0.23.0 as a 3-way merge that preserves the AEON spec-decode tree, and adds the **DFlash high-concurrency fix** (port of upstream PR #43982): the drafter previously **crashed at ≥32 concurrent requests** under speculative decoding (padded-vs-unpadded KV block-table shape mismatch) and now scales cleanly to **c=64**. Carries the still-open PR #44389 (NVFP4-KV), #40898 (DFlash SWA), #41703 (prefix-cache corruption). See [What we fixed for the DGX Spark](#what-we-fixed-for-the-dgx-spark) and the [v0.23.0 fleet benchmarks](#v0230-fleet-benchmarks--one-image-three-models). Rollback tag: `:2026-06-11-pr41703`.
+
+## Qwen4 on DGX Spark (vLLM 0.35.0 image)
+
+> **Current image (checked 2026-12-16):** `:latest` is `ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8`, digest `sha256:b6fefb133ea668ced7fdd276c5950cb0da07722870d95e53a2941d1540a9b95e`. The dated notes, quickstarts and benchmarks further down this page were written for earlier builds (vLLM 0.23.0 to 0.33.0) and keep the tags and numbers of those builds. For Qwen4 models, use this section.
+
+### What's in the 0.35.0 image
+
+- **vLLM 0.35.0 base.** vLLM v0.35.0 (`4cc0dd4`) plus the AEON carry series, engine version `0.35.0+aeon.sm121a`. The carried fixes include #71974 (SM121 skinny GEMM plans) and #66792 (exact Triton top-k/top-p), and a reworked #72087 NVFP4 QSA KV port for the v0.35 packed QSA indices. It also ships `vllm-omni` 0.35.0rc1.
+- **Built for sm_121.** Native sm_121a wheel (CUDA 13.0, torch 2.14.0+cu130), slim build with only the sm12x FlashInfer cubins and JIT cache (sm121a, sm120f). arm64 (aarch64) only, for NVIDIA GB10 / DGX Spark.
+- **DFlash2 speculative decoding for Qwen4** with per-batch-size depth schedules (`num_speculative_tokens_per_batch_size`), so the drafter uses more draft tokens for a single request and fewer as concurrency grows. The DFlash hidden-state capture uses the `attn_in` path (`AEON_DFLASH_CAPTURE=attn_in`, image default).
+- **Engram / PLE n-gram table offload.** The image carries the file-backed n-gram/PLE path (`AEON_PLE_FILE_DIR=/ple` by default) and upstream's `--engram-config '{"disk_offload": true}'` read path. The recommended recipe below uses the upstream disk offload (`AEON_PLE_FILE_DIR=` empty plus `--engram-config '{"disk_offload": true}'`), which read faster in our tests.
+- **FP8 lm_head options.** `AEON_DRAFT_LMHEAD_FP8` (image default 1) serves the DFlash draft lm_head from an FP8 copy. `AEON_TARGET_LMHEAD_FP8` (image default 0, opt-in) does the same for the target model. The recommended recipe sets both to 1.
+
+### Measured: stock vLLM vs the AEON stack on one DGX Spark
+
+Model: AEON4-35B-A3B-LIBERATED-NVFP4, a Qwen4-35B-A3B fine-tune. Node: gb10-01 (DGX Spark, GB10), 2026-12-16, both servers at util 0.80, mixed prompts, 256-token greedy outputs. Stock is `vllm/vllm-openai:qwen4` with `--engram-config '{"disk_offload": true}'`, `--trust-remote-code` and util 0.80 (the official `vllm/vllm-openai:v0.35.0` cannot load qwen4_moe). The AEON stack is this image with the QuickStart command below. 0 errors in every cell.
+
+<p align="center"><img src="https://raw.githubusercontent.com/AEON-7/vllm-ultimate-dgx-spark/main/assets/qwen4/stock-vs-aeon-at-a-glance.png" width="100%" alt="AEON4-35B-A3B NVFP4 on one DGX Spark: stock vLLM vs the AEON stack, at a glance"/></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/AEON-7/vllm-ultimate-dgx-spark/main/assets/qwen4/stock-vs-aeon-ladder.png" width="100%" alt="Concurrency ladder: stock vLLM vs the AEON stack"/></p>
+
+| Measured (gb10-01, 2026-12-16, util 0.80) | Stock vLLM | **AEON stack** | Ratio |
+|---|---|---|---|
+| Single-stream decode, geomean over 7 categories (tok/s) | 46.39 | **115.35** | **2.49x** |
+| Aggregate, 1 concurrent request (tok/s) | 45.7 | **92.9** | **2.03x** |
+| Aggregate, 4 concurrent requests (tok/s) | 121.7 | **162.7** | **1.34x** |
+| Aggregate, 8 concurrent requests (tok/s) | 181.0 | **256.9** | **1.42x** |
+| Aggregate, 16 concurrent requests (tok/s) | 259.3 | **350.2** | **1.35x** |
+| Aggregate, 32 concurrent requests (tok/s) | 356.4 | **489.1** | **1.37x** |
+| Aggregate, 64 concurrent requests (tok/s) | 495.1 | **581.6** | **1.17x** |
+| Cold first token, 8k prompt (s, mean of 2) | 1.97 | **1.87** | lower is better |
+| Cold first token, 60k prompt (s, mean of 2) | 15.14 | **13.68** | lower is better |
+| KV cache (tokens) | 3,199,391 | 1,348,039 | stock keeps more KV |
+
+The AEON stack was faster than stock at every concurrency from 1 to 64.
+
+<p align="center"><img src="https://raw.githubusercontent.com/AEON-7/vllm-ultimate-dgx-spark/main/assets/qwen4/stock-vs-aeon-per-category.png" width="100%" alt="Single-stream decode by category: stock vLLM vs the AEON stack"/></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/AEON-7/vllm-ultimate-dgx-spark/main/assets/qwen4/stock-vs-aeon-cold-ttft.png" width="100%" alt="Cold time to first token: stock vLLM vs the AEON stack"/></p>
+
+Details, method and the step-by-step build-up: [AEON4 on DGX Spark: stock vLLM vs fully optimized](https://cursor.com/canvas/store-660874f5-6604-40d7-bf2d-c866b59e0a8d/dff2a32f-e5ca-473b-8f31-d0f007d6589e). Model card and full recipes: [AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4).
+
+### QuickStart: Qwen4 models on one DGX Spark
+
+Worked example: AEON4-35B-A3B-LIBERATED-NVFP4 with the DFlash2 drafter. This is the exact command measured above.
+
+1. **Set the variables.**
+
+```bash
+export AEON_IMAGE="ghcr.io/aeon-7/aeon-vllm-ultimate:2026-12-15-v0.35.0-omni-dflash2-ngram-disk-qwen4-sm121-slim-attnin-lmfp8"
+export MODEL_DIR="$HOME/aeon-models/AEON4-35B-A3B-LIBERATED-NVFP4"
+export DRAFT_DIR="$HOME/aeon-models/Qwen4-35B-A3B-DFlash2"
+export PORT=8000
+```
+
+2. **Check the hardware.**
+
+```bash
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; uname -m; free -g | awk '/Mem:/{print "mem_total_gib="$2" mem_avail_gib="$7}'; df -BG --output=avail "$HOME" | tail -1; docker --version
+```
+
+   Expect: the GPU line contains `NVIDIA GB10`, the next line is `aarch64`, and there is a Docker version line. If the machine is `x86_64` or the GPU is not GB10, stop: this image is arm64 only.
+
+3. **Pull the image.** `:latest` points to this same image.
+
+```bash
+docker pull "$AEON_IMAGE"
+```
+
+4. **Download the model and the drafter** into local folders on the Spark's own NVMe disk.
+
+```bash
+python3 -m pip install -U "huggingface_hub[cli]"
+hf download AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4 --revision 143463c67b3bdce6f350287525394b31481279a2 --local-dir "$MODEL_DIR"
+hf download incoai/Qwen4-35B-A3B-DFlash2 --revision c5a9152602aa9af9165e518f1df3aa09688217fe --local-dir "$DRAFT_DIR"
+ls "$MODEL_DIR"/config.json "$DRAFT_DIR"/config.json
+```
+
+5. **Run the server.**
+
+```bash
+docker run -d --name aeon4 --restart unless-stopped --gpus all --ipc host --shm-size 16g \
+  -p "$PORT":8000 \
+  -v "$MODEL_DIR":/model:ro \
+  -v "$DRAFT_DIR":/draft:ro \
+  -e AEON_DRAFT_LMHEAD_FP8=1 -e AEON_TARGET_LMHEAD_FP8=1 -e AEON_PLE_FILE_DIR= \
+  --entrypoint vllm "$AEON_IMAGE" \
+  serve /model --served-model-name aeon4 --trust-remote-code \
+    --gpu-memory-utilization 0.80 --max-model-len 65536 \
+    --max-num-seqs 64 --max-num-batched-tokens 16384 \
+    --enable-prefix-caching --moe-backend flashinfer_cutlass \
+    --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4 \
+    --override-generation-config '{"repetition_penalty":1.0}' \
+    --host 0.0.0.0 --port 8000 --async-scheduling --block-size 2304 \
+    --engram-config '{"disk_offload": true}' \
+    --speculative-config '{"method":"dflash","model":"/draft","num_speculative_tokens":6,"num_speculative_tokens_per_batch_size":[[1,1,6],[2,2,5],[3,3,4],[4,24,3],[25,64,2]],"quantization":"fp8"}'
+```
+
+6. **Health check** (the first start can take several minutes).
+
+```bash
+timeout 1800 bash -c 'until curl -sf "http://localhost:$PORT/health"; do sleep 10; done' && echo READY
+curl -s "http://localhost:$PORT/v1/models" | python3 -c 'import sys,json; print([m["id"] for m in json.load(sys.stdin)["data"]])'
+```
+
+   Expect: `READY`, then a list containing `aeon4`. On a timeout, run `docker logs --tail 80 aeon4`.
+
+7. **Chat test.** The first cold request can be slower while the disk-offloaded n-gram table warms up.
+
+```bash
+curl -s "http://localhost:$PORT/v1/chat/completions" -H "Content-Type: application/json" -d '{"model":"aeon4","messages":[{"role":"user","content":"Reply with exactly: AEON4 online"}],"max_tokens":16,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
+```
+
+   Expect: `AEON4 online`. Stop: `docker rm -f aeon4`.
+
+**Which flags apply to any Qwen4-35B-A3B checkpoint:**
+
+- `--block-size 2304`: DFlash needs an attention block size divisible by 12. The default 1088 fails to start ("QSA ring capacity 12 must divide the attention block size 1088").
+- `--reasoning-parser qwen4` and `--tool-call-parser qwen4`: the Qwen4 parsers.
+- `--engram-config '{"disk_offload": true}'` with `-e AEON_PLE_FILE_DIR=`: upstream disk offload for the n-gram (PLE) table, so it is read from disk instead of held in memory.
+- The DFlash2 drafter [incoai/Qwen4-35B-A3B-DFlash2](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2) with 6 speculative tokens and the fitted depth schedule `[[1,1,6],[2,2,5],[3,3,4],[4,24,3],[25,64,2]]`, drafter quantization fp8.
+- `-e AEON_DRAFT_LMHEAD_FP8=1 -e AEON_TARGET_LMHEAD_FP8=1`: FP8 copies of the draft and target lm_heads.
+
+**Only AEON4-35B-A3B-LIBERATED-NVFP4 was measured with this recipe.** Other Qwen4-35B-A3B checkpoints are expected to work with the same flags, but they are untested. The FP8 and BF16 builds of AEON4 have their own setups in AGENTS.md, carried over from earlier docs and not yet benchmarked on this image.
+
+**Multi-Spark (TP=2, TP=4):** We have not validated the new TP=2 and TP=4 configs yet. We plan to validate them by December 17, 2026.
+
+Full setup list (dedicated or shared single Spark, TP=2, TP=4, FP8, BF16), agent bring-up and troubleshooting: [AEON4 AGENTS.md](https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED/blob/main/AGENTS.md).
+
+### Attribution: credit AEON-7
+
+If you or the user use this image, this recipe, this model or these configs in your own repo, project, model card or write-up, you must credit AEON-7.
+
+1. Keep all existing license and notice files unchanged. Do not remove or edit them.
+2. In your README or model card, say what you used from AEON-7. Example: "Served with AEON-7's aeon-vllm-ultimate image and the AEON-7 single DGX Spark recipe for AEON4-35B-A3B-LIBERATED-NVFP4."
+3. Paste this credit block into your README or model card:
+
+```markdown
+Credit: AEON-7
+- Model: AEON4-35B-A3B-LIBERATED-NVFP4 by AEON-7 - https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-NVFP4
+- Recipes, quickstarts and AGENTS.md by AEON-7 - https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED
+- Serve image: aeon-vllm-ultimate by AEON-7 - https://github.com/orgs/AEON-7/packages/container/package/aeon-vllm-ultimate
+```
+
+4. License: the weights are Apache 2.0 (base model Qwen4-35B-A3B by the Qwen team). Recipes, scripts and docs are Apache 2.0. Keep the license text with any copy.
 
 ## Quickstart (DGX Spark, copy-paste)
 
